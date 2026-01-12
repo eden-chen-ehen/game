@@ -1,0 +1,164 @@
+<!DOCTYPE html><html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>水果動物連連看（穩定核心＋卡住選項）</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;font-family:system-ui,-apple-system,"PingFang TC",sans-serif;background-size:cover;background-position:center;transition:background-image .5s}
+  #game{background:#ffffffee;padding:20px;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.2);text-align:center;position:relative}
+  h1{margin:0 0 8px}
+  #info{margin-bottom:8px}
+  #board{display:grid;gap:12px;justify-content:center}
+  .tile{width:72px;height:72px;font-size:36px;display:flex;align-items:center;justify-content:center;border-radius:16px;cursor:pointer;user-select:none;box-shadow:0 5px 0 rgba(0,0,0,.15)}
+  .tile.selected{outline:3px solid #ff9800}
+  .tile.hidden{visibility:hidden}
+  #msg{margin-top:10px;min-height:1.5em}
+  button{margin-top:8px;padding:10px 16px;font-size:16px;border:none;border-radius:12px;cursor:pointer}
+  /* 右上角卡住按鈕 */
+  #stuckBtn{position:absolute;top:10px;right:10px;font-size:14px;padding:6px 10px}
+  /* 簡單選項區塊（非彈窗） */
+  #stuckPanel{display:none;margin-top:10px;padding:10px;border-radius:12px;background:#f6f7fb}
+  #stuckPanel button{margin:6px}
+</style>
+</head>
+<body>
+<div id="game">
+  <button id="stuckBtn">我卡住了 😵</button>
+  <h1>🍓🐶 連連看</h1>
+  <div id="info"></div>
+  <div id="board"></div>
+  <div id="msg"></div>
+  <div id="stuckPanel">
+    <div>卡關了要怎麼做？</div>
+    <button id="restartBtn">重新開始本關</button>
+    <button id="skipBtn">跳到下一關</button>
+  </div>
+  <button id="nextBtn" style="display:none">下一關</button>
+</div><script>
+/***** 穩定核心（不動） *****/
+const backgrounds = [
+  'linear-gradient(135deg,#f6d365,#fda085)',
+  'linear-gradient(135deg,#a1c4fd,#c2e9fb)',
+  'linear-gradient(135deg,#d4fc79,#96e6a1)',
+  'linear-gradient(135deg,#fbc2eb,#a6c1ee)'
+];
+let bgIndex = 0;
+
+const levels = [[4,3],[5,4],[6,5],[7,6],[9,6]]; // cols, rows
+const icons = ['🍎','🍌','🍓','🍉','🍒','🐶','🐱','🐭','🐰','🦊','🐼','🐸'];
+const colors = ['#FFEBEE','#E8F5E9','#E3F2FD','#FFFDE7','#F3E5F5','#E0F2F1'];
+
+let levelIndex = 0;
+let rows = 0, cols = 0;
+let grid = [];
+let first = null;
+
+const boardEl = document.getElementById('board');
+const infoEl = document.getElementById('info');
+const msgEl = document.getElementById('msg');
+const nextBtn = document.getElementById('nextBtn');
+const stuckBtn = document.getElementById('stuckBtn');
+const stuckPanel = document.getElementById('stuckPanel');
+const restartBtn = document.getElementById('restartBtn');
+const skipBtn = document.getElementById('skipBtn');
+
+nextBtn.onclick = () => { levelIndex++; startLevel(); };
+
+/***** 只做 UI 行為，不碰核心 *****/
+stuckBtn.onclick = () => {
+  stuckPanel.style.display = stuckPanel.style.display === 'none' ? 'block' : 'none';
+};
+restartBtn.onclick = () => {
+  stuckPanel.style.display = 'none';
+  startLevel();
+};
+skipBtn.onclick = () => {
+  stuckPanel.style.display = 'none';
+  levelIndex = Math.min(levelIndex + 1, levels.length - 1);
+  startLevel();
+};
+
+function startLevel(){
+  document.body.style.backgroundImage = backgrounds[Math.floor(Math.random()*backgrounds.length)];
+  if(levelIndex >= levels.length) return;
+  [cols, rows] = levels[levelIndex];
+  infoEl.textContent = `第 ${levelIndex+1} 關：${cols} × ${rows}`;
+  msgEl.textContent = '';
+  nextBtn.style.display = 'none';
+  stuckPanel.style.display = 'none';
+  first = null;
+
+  boardEl.innerHTML = '';
+  boardEl.style.gridTemplateColumns = `repeat(${cols},72px)`;
+
+  grid = Array.from({length: rows+2}, () => Array(cols+2).fill(''));
+
+  const total = rows * cols;
+  const pool = [];
+  for(let i=0;i<total/2;i++){ const ic = icons[i % icons.length]; pool.push(ic, ic); }
+  shuffle(pool);
+
+  let idx = 0;
+  for(let r=1;r<=rows;r++){
+    for(let c=1;c<=cols;c++){
+      const v = pool[idx++];
+      grid[r][c] = v;
+      const tile = document.createElement('div');
+      tile.className = 'tile';
+      tile.textContent = v;
+      tile.style.background = colors[Math.floor(Math.random()*colors.length)];
+      tile.dataset.r = r; tile.dataset.c = c;
+      tile.onclick = () => onTileClick(tile);
+      boardEl.appendChild(tile);
+    }
+  }
+}
+
+function onTileClick(tile){
+  const r = +tile.dataset.r; const c = +tile.dataset.c;
+  if(grid[r][c] === '') return;
+  if(!first){ first = tile; tile.classList.add('selected'); return; }
+  if(tile === first) return;
+  const r1 = +first.dataset.r; const c1 = +first.dataset.c;
+  if(grid[r1][c1] === grid[r][c] && canConnect(r1,c1,r,c)){
+    tile.classList.add('hidden'); first.classList.add('hidden');
+    grid[r][c] = ''; grid[r1][c1] = '';
+    clearSelect(); checkWin();
+  } else { clearSelect(); }
+}
+function clearSelect(){ if(first) first.classList.remove('selected'); first = null; }
+
+/***** 連線規則（0/1/2 轉） *****/
+function canConnect(r1,c1,r2,c2){ return straight(r1,c1,r2,c2) || oneTurn(r1,c1,r2,c2) || twoTurn(r1,c1,r2,c2); }
+function straight(r1,c1,r2,c2){
+  if(r1===r2){ for(let c=Math.min(c1,c2)+1;c<Math.max(c1,c2);c++) if(grid[r1][c] !== '') return false; return true; }
+  if(c1===c2){ for(let r=Math.min(r1,r2)+1;r<Math.max(r1,r2);r++) if(grid[r][c1] !== '') return false; return true; }
+  return false;
+}
+function oneTurn(r1,c1,r2,c2){
+  if(grid[r1][c2]==='' && straight(r1,c1,r1,c2) && straight(r1,c2,r2,c2)) return true;
+  if(grid[r2][c1]==='' && straight(r1,c1,r2,c1) && straight(r2,c1,r2,c2)) return true;
+  return false;
+}
+function twoTurn(r1,c1,r2,c2){
+  for(let r=0;r<grid.length;r++){
+    if(grid[r][c1]==='' && grid[r][c2]==='' && straight(r1,c1,r,c1) && straight(r,c1,r,c2) && straight(r,c2,r2,c2)) return true;
+  }
+  for(let c=0;c<grid[0].length;c++){
+    if(grid[r1][c]==='' && grid[r2][c]==='' && straight(r1,c1,r1,c) && straight(r1,c,r2,c) && straight(r2,c,r2,c2)) return true;
+  }
+  return false;
+}
+
+function checkWin(){
+  if(grid.flat().every(v => v === '')){
+    msgEl.textContent = '🎉 過關成功！';
+    if(levelIndex < levels.length-1) nextBtn.style.display = 'inline-block';
+    else msgEl.textContent += ' 全部完成！';
+  }
+}
+function shuffle(arr){ for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]]; } }
+
+startLevel();
+</script></body>
+</html>
